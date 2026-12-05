@@ -525,7 +525,7 @@ Future<void> repeatCommand(
   await client.channels.editMessage(
     channelId: message.channelId,
     messageId: message.id,
-    content: '> ${message.content}',
+    content: '-# ↳ ${message.content}',
   );
 
   for (var i = 0; i < count; i++) {
