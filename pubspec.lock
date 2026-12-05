@@ -129,6 +129,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.6.2"
+  clock:
+    dependency: transitive
+    description:
+      name: clock
+      sha256: e51d50bca3217c9a9fa2b41a30e4a38971133f5f9ec7a3d57bae095007f1d28e
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.1.3"
   code_assets:
     dependency: transitive
     description:
@@ -274,6 +282,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.1.2"
+  human_readable_formats:
+    dependency: "direct main"
+    description:
+      name: human_readable_formats
+      sha256: de4be6a87d58a3146a61acb319288cf4bcecabfbd7b381826d22558a27503f23
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.0"
+  intl:
+    dependency: transitive
+    description:
+      name: intl
+      sha256: d6f56758b7d3014a48af9701c085700aac781a92a87a62b1333b46d8879661cf
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.19.0"
   io:
     dependency: transitive
     description:

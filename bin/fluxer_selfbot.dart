@@ -1,14 +1,18 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:args/args.dart';
 import 'package:dio/dio.dart';
 import 'package:fluxer_dart/fluxer_client.dart';
+import 'package:fluxer_dart/gateway_client/gateway_connection.dart';
+import 'package:fluxer_dart/gateway_client/gateway_event.dart';
 import 'package:fluxer_dart/models/user_private_response.dart';
 import 'package:native_storage/native_storage.dart';
 
 import 'package:fluxer_selfbot/src/version.dart';
 
 import 'fluxer_dio.dart';
+import 'handle_commands.dart';
 
 ArgParser createArgParser() {
   return ArgParser()
@@ -55,7 +59,7 @@ String? readPassword(String prompt) {
 
 Future<String?> totpAuth(Dio dio, String ticket) async {
   while (true) {
-    final code = readPassword('Authentication Code:');
+    final code = readPassword('Authentication Code: ');
 
     if (code == null) {
       print('Input closed.');
@@ -173,23 +177,15 @@ Future<void> logout(Dio dio, String? token) async {
   }
 }
 
-Future<UserPrivateResponse?> validateToken(Dio dio, String token) async {
-  dio.options.headers['Authorization'] = token;
-
+Future<UserPrivateResponse?> validateToken(FluxerClient client) async {
   try {
-    final client = FluxerClient(dio);
-
     return await client.users.getCurrentUser();
   } on DioException catch (e) {
     if (e.response?.statusCode == 401) {
       print('Invalid or expired token!');
-
       storage.delete(sessionKey);
-      dio.options.headers.remove('Authorization');
-
       return null;
     }
-
     rethrow;
   }
 }
@@ -219,8 +215,9 @@ Future<void> main(List<String> arguments) async {
     return;
   }
 
-  print('Stupid personal selfbot for Fluxer v$packageVersion\n'
-        'Copyright 2026 Podchara Phanthakhot Apache 2.0\n',
+  print(
+    'Stupid personal selfbot for Fluxer v$packageVersion\n'
+    'Copyright 2026 Podchara Phanthakhot Apache 2.0\n',
   );
 
   final dio = createFluxerDio(
@@ -253,19 +250,17 @@ Future<void> main(List<String> arguments) async {
 
   print('Checking authentication...');
 
-  try {
-    final user = await validateToken(dio, userToken);
+  dio.options.headers['Authorization'] = userToken;
+  final client = FluxerClient(dio);
 
-    if (user == null) {
+  final UserPrivateResponse? userTemp;
+  try {
+    userTemp = await validateToken(client);
+
+    if (userTemp == null) {
       print('Session invalid. Please log in again.');
       return;
     }
-
-    print(
-      'Logged in as '
-      '${user.username}#${user.discriminator} '
-      '(${user.id})!',
-    );
   } on DioException catch (e) {
     print('Could not verify session.');
     print('HTTP Status: ${e.response?.statusCode}');
@@ -273,4 +268,29 @@ Future<void> main(List<String> arguments) async {
 
     return;
   }
+
+  final UserPrivateResponse user = userTemp;
+
+  print(
+    'Logged in as '
+    '${user.username}#${user.discriminator} '
+    '(${user.id})!',
+  );
+
+  final gateway = GatewayConnection(dio: dio, token: userToken);
+
+  gateway.events.listen((event) async {
+    if (event is MessageCreateEvent) {
+      final message = event.message;
+
+      if (message.author.id == user.id &&
+          message.content.startsWith(commandPrefix)) {
+        await handleCommands(message, client);
+      }
+    }
+  });
+
+  await gateway.connect();
+
+  print('Gateway connected! Listening for messages...');
 }
