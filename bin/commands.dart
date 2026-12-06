@@ -332,7 +332,7 @@ Future<void> calcCommand(
     await editCommandMessage(
       message,
       client,
-      '$expression = **${humanizeDecimal(result)}**',
+      '$expression = **${result.toString().replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '')}**',
     );
   } catch (e) {
     await editCommandMessage(message, client, '$e\n$usage');
