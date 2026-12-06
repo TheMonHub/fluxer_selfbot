@@ -48,7 +48,8 @@ class SessionStore {
   bool _secureAvailable = true;
 
   File get _sessionFile {
-    final dir = Platform.environment['XDG_CONFIG_HOME'] ??
+    final dir =
+        Platform.environment['XDG_CONFIG_HOME'] ??
         (Platform.isWindows
             ? Platform.environment['APPDATA']
             : '${Platform.environment['HOME']}/.config') ??
@@ -57,7 +58,8 @@ class SessionStore {
   }
 
   Future<SecretKey> _deriveKey() async {
-    final seed = '${Platform.environment['USER'] ?? Platform.environment['USERNAME']}:'
+    final seed =
+        '${Platform.environment['USER'] ?? Platform.environment['USERNAME']}:'
         '${Platform.environment['HOME'] ?? Platform.environment['USERPROFILE']}:'
         'fluxer_selfbot_v1';
     final hash = await Sha256().hash(utf8.encode(seed));

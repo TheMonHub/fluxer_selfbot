@@ -905,10 +905,10 @@ Future<void> embedCommand(
 }
 
 Future<void> purgeCommand(
-    MessageResponseSchema message,
-    FluxerClient client,
-    List<String> args,
-    ) async {
+  MessageResponseSchema message,
+  FluxerClient client,
+  List<String> args,
+) async {
   const usage =
       '## Usage\n'
       '`${commandPrefix}purge <count>`\n'
@@ -927,7 +927,60 @@ Future<void> purgeCommand(
     return;
   }
 
-  // Your implementation here.
+  final userId = message.author.id.toString();
+  final List<String> messageIds = [];
+
+  String? before = message.id;
+
+  while (messageIds.length < count) {
+    final messages = await client.channels.listMessages(
+      channelId: message.channelId,
+      limit: '100',
+      before: before,
+    );
+
+    if (messages.isEmpty) break;
+
+    for (final msg in messages) {
+      if (msg.author.id.toString() == userId) {
+        messageIds.add(msg.id.toString());
+
+        if (messageIds.length >= count) break;
+      }
+    }
+
+    before = messages.last.id.toString();
+  }
+
+  if (messageIds.isEmpty) {
+    await editCommandMessage(message, client, 'No messages found to delete.');
+    return;
+  }
+
+  await editCommandMessage(
+    message,
+    client,
+    'Deleting ${messageIds.length} messages.',
+  );
+
+  for (final id in messageIds) {
+    await client.channels.deleteMessage(
+      channelId: message.channelId,
+      messageId: id,
+    );
+  }
+
+  await editCommandMessage(
+    message,
+    client,
+    'Successfully deleted ${messageIds.length} messages.',
+  );
+
+  await editCommandMessage(
+    message,
+    client,
+    'Successfully deleted ${messageIds.length} messages.',
+  );
 }
 
 final List<Command> commands = [
@@ -1004,5 +1057,11 @@ final List<Command> commands = [
         'Send a rich embed message with customizable content and styling.',
     handler: embedCommand,
     aliases: ['em'],
+  ),
+  Command(
+    name: 'purge',
+    description: 'Delete a specified number of your own messages in the current channel.',
+    handler: purgeCommand,
+    aliases: ['clear', 'prune'],
   ),
 ];
