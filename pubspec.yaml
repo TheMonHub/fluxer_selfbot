@@ -13,6 +13,7 @@ dependencies:
   args: ^2.7.0
   build_runner: ^2.4.0
   build_version: ^2.1.1
+  dapper: ^1.6.0
   dio: ^5.11.1
   fluxer_dart:
     git:

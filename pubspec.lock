@@ -177,6 +177,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.8"
+  dapper:
+    dependency: "direct main"
+    description:
+      name: dapper
+      sha256: "764663baf443f9cc43a94a1605caf05c01a93fb43b101edf4b194f69ffedef68"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.6.0"
   dart_style:
     dependency: transitive
     description:
@@ -338,6 +346,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.3.0"
+  markdown:
+    dependency: transitive
+    description:
+      name: markdown
+      sha256: ee85086ad7698b42522c6ad42fe195f1b9898e4d974a1af4576c1a3a176cada9
+      url: "https://pub.dev"
+    source: hosted
+    version: "7.3.1"
   matcher:
     dependency: transitive
     description:

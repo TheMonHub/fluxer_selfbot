@@ -3,8 +3,7 @@ import 'package:fluxer_dart/export.dart';
 import 'commands.dart';
 
 const String commandPrefix = ',,';
-
-final Stopwatch appUptimeStopwatch = Stopwatch()..start();
+const String commandReplyPrefix = '-# ┌─── ';
 
 typedef CommandHandler = Future<void> Function(
   MessageResponseSchema message,
@@ -34,7 +33,7 @@ Future<void> editCommandMessage(
   await client.channels.editMessage(
     channelId: message.channelId,
     messageId: message.id,
-    content: '-# ↳ ${message.content}\n$response',
+    content: '$commandReplyPrefix${message.content}\n$response',
   );
 }
 

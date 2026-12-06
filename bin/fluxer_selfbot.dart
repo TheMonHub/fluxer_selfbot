@@ -14,6 +14,12 @@ import 'package:fluxer_selfbot/src/version.dart';
 import 'fluxer_dio.dart';
 import 'handle_commands.dart';
 
+final Stopwatch appUptimeStopwatch = Stopwatch()..start();
+
+late final GatewayConnection gateway;
+
+late final Dio dio;
+
 ArgParser createArgParser() {
   return ArgParser()
     ..addFlag(
@@ -35,9 +41,73 @@ ArgParser createArgParser() {
     );
 }
 
-final NativeSecureStorage storage = NativeStorage().secure;
+class SessionStore {
+  NativeSecureStorage? _storage;
+  String? _memoryToken;
+  late final String sessionKey;
 
-const String sessionKey = 'user_session_token';
+  SessionStore(String storageKey) {
+    sessionKey = storageKey;
+    try {
+      _storage = NativeStorage().secure;
+    } catch (e) {
+      print('Warning: Secure storage is unavailable.');
+      print('Session will only be kept in memory.');
+    }
+  }
+
+  String? read() {
+    final storage = _storage;
+
+    if (storage == null) return _memoryToken;
+
+    try {
+      _memoryToken = storage.read(sessionKey);
+      return _memoryToken;
+    } catch (e) {
+      _disableSecureStorage(e);
+      return _memoryToken;
+    }
+  }
+
+  void write(String token) {
+    _memoryToken = token;
+
+    final storage = _storage;
+    if (storage == null) return;
+
+    try {
+      storage.write(sessionKey, token);
+    } catch (e) {
+      _disableSecureStorage(e);
+    }
+  }
+
+  void delete() {
+    _memoryToken = null;
+
+    final storage = _storage;
+    if (storage == null) return;
+
+    try {
+      storage.delete(sessionKey);
+    } catch (e) {
+      _disableSecureStorage(e);
+    }
+  }
+
+  void _disableSecureStorage(Object error) {
+    _storage = null;
+
+    print('Warning: Secure storage is no longer available.');
+    print('Session will only be kept in memory.');
+    print('Storage error: $error');
+  }
+
+  bool get isSecureStorageAvailable => _storage != null;
+}
+
+final SessionStore storage = SessionStore('user_session_token');
 
 String? readPassword(String prompt) {
   stdout.write(prompt);
@@ -165,7 +235,7 @@ Future<void> logout(Dio dio, String? token) async {
 
     await client.auth.logoutUser();
 
-    storage.delete(sessionKey);
+    storage.delete();
 
     dio.options.headers.remove('Authorization');
 
@@ -183,7 +253,7 @@ Future<UserPrivateResponse?> validateToken(FluxerClient client) async {
   } on DioException catch (e) {
     if (e.response?.statusCode == 401) {
       print('Invalid or expired token!');
-      storage.delete(sessionKey);
+      storage.delete();
       return null;
     }
     rethrow;
@@ -191,6 +261,7 @@ Future<UserPrivateResponse?> validateToken(FluxerClient client) async {
 }
 
 Future<void> main(List<String> arguments) async {
+  appUptimeStopwatch;
   final parser = createArgParser();
 
   late ArgResults results;
@@ -220,11 +291,9 @@ Future<void> main(List<String> arguments) async {
     'Copyright 2026 Podchara Phanthakhot Apache 2.0\n',
   );
 
-  final dio = createFluxerDio(
-    BaseOptions(baseUrl: 'https://api.fluxer.app/v1'),
-  );
+  dio = createFluxerDio(BaseOptions(baseUrl: 'https://api.fluxer.app/v1'));
 
-  final String? savedUserToken = storage.read(sessionKey);
+  final String? savedUserToken = storage.read();
 
   if (results['logout'] as bool) {
     await logout(dio, savedUserToken);
@@ -243,7 +312,7 @@ Future<void> main(List<String> arguments) async {
       return;
     }
 
-    storage.write(sessionKey, userToken);
+    storage.write(userToken);
   } else {
     print('Found a saved session token!');
   }
@@ -277,7 +346,7 @@ Future<void> main(List<String> arguments) async {
     '(${user.id})!',
   );
 
-  final gateway = GatewayConnection(dio: dio, token: userToken);
+  gateway = GatewayConnection(dio: dio, token: userToken);
 
   gateway.events.listen((event) async {
     if (event is MessageCreateEvent) {

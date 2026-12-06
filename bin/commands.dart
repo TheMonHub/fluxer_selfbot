@@ -1,33 +1,41 @@
 import 'dart:math';
 
+import 'package:args/args.dart';
 import 'package:dio/dio.dart';
-import 'package:fluxer_dart/fluxer_client.dart';
-import 'package:fluxer_dart/models/message_response_schema.dart';
+import 'package:fluxer_dart/export.dart';
 import 'package:fluxer_selfbot/src/version.dart';
 import 'package:human_readable_formats/human_readable_formats.dart';
 
+import 'fluxer_selfbot.dart';
 import 'handle_commands.dart';
+import 'markdown.dart';
 
 Future<void> pingCommand(
   MessageResponseSchema message,
   FluxerClient client,
   List<String> args,
 ) async {
-  final stopwatch = Stopwatch()..start();
-
-  try {
-    await client.users.getCurrentUser();
+  Future<int> measureLatency(Future<void> Function() task) async {
+    final stopwatch = Stopwatch()..start();
+    await task();
     stopwatch.stop();
-  } on DioException {
-    stopwatch.stop();
-    rethrow;
+    return stopwatch.elapsedMilliseconds;
   }
 
-  await editCommandMessage(
-    message,
-    client,
-    'Pong! ${stopwatch.elapsedMilliseconds}ms',
+  final [apiMs, gatewayMs] = await Future.wait([
+    measureLatency(() => client.users.getCurrentUser()),
+    measureLatency(() => gateway.verifyLiveness()),
+  ]);
+
+  final table = buildMarkdownTable(
+    headers: ['Endpoint', 'Ping'],
+    rows: [
+      ['API', '${apiMs}ms'],
+      ['Gateway', '${gatewayMs}ms'],
+    ],
   );
+
+  await editCommandMessage(message, client, '## 🏓 Pong!\n\n$table');
 }
 
 Future<void> helloCommand(
@@ -36,6 +44,27 @@ Future<void> helloCommand(
   List<String> args,
 ) async {
   final String name = args.isEmpty ? 'World' : args.join(' ');
+  Future<int> measureLatency(Future<void> Function() task) async {
+    final stopwatch = Stopwatch()..start();
+    await task();
+    stopwatch.stop();
+    return stopwatch.elapsedMilliseconds;
+  }
+
+  final [apiMs, gatewayMs] = await Future.wait([
+    measureLatency(() => client.users.getCurrentUser()),
+    measureLatency(() => gateway.verifyLiveness()),
+  ]);
+
+  final table = buildMarkdownTable(
+    headers: ['Endpoint', 'Ping'],
+    rows: [
+      ['API', '${apiMs}ms'],
+      ['Gateway', '${gatewayMs}ms'],
+    ],
+  );
+
+  await editCommandMessage(message, client, '## 🏓 Pong!\n\n$table');
 
   await editCommandMessage(message, client, 'Hello, $name!');
 }
@@ -47,12 +76,12 @@ Future<void> helpCommand(
 ) async {
   final buffer = StringBuffer();
 
-  buffer.writeln('Available commands:');
+  buffer.writeln('## Available commands:');
   for (final command in commands) {
-    buffer.writeln('- ${command.name} - ${command.description}');
+    buffer.writeln('- **${command.name}** - ${command.description}');
 
     if (command.aliases.isNotEmpty) {
-      buffer.writeln('  Aliases: ${command.aliases.join(', ')}');
+      buffer.writeln('  - **Aliases** - ${command.aliases.join(', ')}');
     }
   }
 
@@ -64,7 +93,7 @@ Future<void> versionCommand(
   FluxerClient client,
   List<String> args,
 ) async {
-  await editCommandMessage(message, client, packageVersion);
+  await editCommandMessage(message, client, '`$packageVersion`');
 }
 
 Future<void> uptimeCommand(
@@ -87,7 +116,7 @@ Future<void> timestampCommand(
   await editCommandMessage(
     message,
     client,
-    '${DateTime.timestamp().millisecondsSinceEpoch}',
+    '`${DateTime.timestamp().millisecondsSinceEpoch}`',
   );
 }
 
@@ -102,8 +131,10 @@ Future<void> coinflipCommand(
     await editCommandMessage(
       message,
       client,
-      'Usage: ${commandPrefix}coinflip [count]\n'
-      'Count must be between 1 and 100.',
+      '## Usage\n'
+      '`${commandPrefix}coinflip [count]`\n'
+      '## Parameters\n'
+      '- `count`: Number of coin flips (1–100).`,',
     );
     return;
   }
@@ -132,18 +163,20 @@ Future<void> diceCommand(
   FluxerClient client,
   List<String> args,
 ) async {
+  const usage =
+      '## Usage\n'
+      '`${commandPrefix}dice <notation...>`\n'
+      '## Parameters\n'
+      '- `notation`: One or more dice notations in the format `NdS`.\n'
+      '  - Dice count (`N`): 1–100 (defaults to 1 if omitted).\n'
+      '  - Dice sides (`S`): 2–1,000,000.\n';
+
   if (args.isEmpty) {
-    await editCommandMessage(
-      message,
-      client,
-      'Usage: ${commandPrefix}dice <notation>\n'
-      'Examples: ${commandPrefix}dice 1d20 | ${commandPrefix}dice 2d6 | ${commandPrefix}dice 1d20 1d100',
-    );
+    await editCommandMessage(message, client, usage);
     return;
   }
 
   final results = <String>[];
-  final totals = <int>[];
 
   for (final argument in args) {
     final match = RegExp(
@@ -152,12 +185,7 @@ Future<void> diceCommand(
     ).firstMatch(argument);
 
     if (match == null) {
-      await editCommandMessage(
-        message,
-        client,
-        'Invalid dice notation: $argument\n'
-        'Use formats like 1d20, 2d6, or d100.',
-      );
+      await editCommandMessage(message, client, usage);
       return;
     }
 
@@ -168,20 +196,12 @@ Future<void> diceCommand(
     final sides = int.tryParse(match.group(2)!) ?? 0;
 
     if (count < 1 || count > 100) {
-      await editCommandMessage(
-        message,
-        client,
-        'Dice count must be between 1 and 100.',
-      );
+      await editCommandMessage(message, client, usage);
       return;
     }
 
     if (sides < 2 || sides > 1000000) {
-      await editCommandMessage(
-        message,
-        client,
-        'Dice sides must be between 2 and 1000000.',
-      );
+      await editCommandMessage(message, client, usage);
       return;
     }
 
@@ -189,16 +209,14 @@ Future<void> diceCommand(
 
     final total = rolls.reduce((a, b) => a + b);
 
-    results.add('**${count}d$sides:** ${rolls.join(', ')} = **$total**');
-
-    totals.add(total);
+    results.add(
+      '## ${count}d$sides\n'
+      '${rolls.join(', ')}\n'
+      '**Total: $total**',
+    );
   }
 
-  final output = StringBuffer();
-
-  output.writeAll(results, '\n');
-
-  await editCommandMessage(message, client, output.toString());
+  await editCommandMessage(message, client, results.join('\n'));
 }
 
 Future<void> convertCommand(
@@ -206,14 +224,20 @@ Future<void> convertCommand(
   FluxerClient client,
   List<String> args,
 ) async {
+  const String usage =
+      '## Usage\n'
+      '`${commandPrefix}convert <value> <from> <to>`\n'
+      '## Parameters\n'
+      '- `value`: The numeric value to convert.\n'
+      '- `from`: The unit to convert from.\n'
+      '- `to`: The unit to convert to.\n'
+      '## Supported Units\n'
+      '- **Length:** `km`, `mi`, `m`, `ft`, `cm`, `in`\n'
+      '- **Weight:** `kg`, `lb`, `g`, `mg`\n'
+      '- **Temperature:** `c`, `f`';
+
   if (args.length != 3) {
-    await editCommandMessage(
-      message,
-      client,
-      'Usage: ${commandPrefix}convert <value> <from> <to>\n'
-      'Example: ${commandPrefix}convert 10 km mi\n'
-      'Supported: km, mi, m, ft, cm, in, kg, lb, g, mg, c, f.',
-    );
+    await editCommandMessage(message, client, usage);
     return;
   }
 
@@ -222,7 +246,7 @@ Future<void> convertCommand(
   final to = args[2].toLowerCase();
 
   if (value == null || !value.isFinite) {
-    await editCommandMessage(message, client, 'Invalid number: ${args[0]}');
+    await editCommandMessage(message, client, usage);
     return;
   }
 
@@ -255,20 +279,12 @@ Future<void> convertCommand(
   };
 
   if (!dimensions.containsKey(from) || !dimensions.containsKey(to)) {
-    await editCommandMessage(
-      message,
-      client,
-      'Unsupported unit. Use: km, mi, m, ft, cm, in, kg, lb, g, mg, c, f.',
-    );
+    await editCommandMessage(message, client, usage);
     return;
   }
 
   if (dimensions[from] != dimensions[to]) {
-    await editCommandMessage(
-      message,
-      client,
-      'Cannot convert $from to $to because they are different unit types.',
-    );
+    await editCommandMessage(message, client, usage);
     return;
   }
 
@@ -296,12 +312,15 @@ Future<void> calcCommand(
   FluxerClient client,
   List<String> args,
 ) async {
+  const String usage =
+      '## Usage\n'
+      '`${commandPrefix}calc <expression>`\n'
+      '## Parameters\n'
+      '- `expression`: A mathematical expression to evaluate.\n'
+      '  - Supports arithmetic operators, parentheses, and decimals.\n'
+      '  - Use `+`, `-`, `*`, and `/` for basic operations.';
   if (args.isEmpty) {
-    await editCommandMessage(
-      message,
-      client,
-      'Usage: ${commandPrefix}calc <expression>\nExample: ${commandPrefix}calc 10 * (5 + 2)',
-    );
+    await editCommandMessage(message, client, usage);
     return;
   }
 
@@ -310,9 +329,13 @@ Future<void> calcCommand(
   try {
     final result = _Calculator(expression).evaluate();
 
-    await editCommandMessage(message, client, '🧮 $expression = $result');
+    await editCommandMessage(
+      message,
+      client,
+      '$expression = **${humanizeDecimal(result)}**',
+    );
   } catch (e) {
-    await editCommandMessage(message, client, 'Calculator error: $e');
+    await editCommandMessage(message, client, '$e\n$usage');
   }
 }
 
@@ -463,48 +486,148 @@ class _Calculator {
   }
 }
 
+int _findUnescapedSeparator(String text) {
+  for (var i = 0; i < text.length; i++) {
+    if (text[i] == r'\') {
+      i++;
+      continue;
+    }
+
+    if (text.startsWith('--', i)) {
+      return i;
+    }
+  }
+
+  return -1;
+}
+
+List<String> _splitUnescapedPipes(String text) {
+  final groups = <String>[];
+  var start = 0;
+  var i = 0;
+
+  while (i < text.length) {
+    if (text[i] == r'\') {
+      i += 2;
+      continue;
+    }
+
+    if (text[i] == '|') {
+      groups.add(text.substring(start, i));
+      start = i + 1;
+    }
+
+    i++;
+  }
+
+  groups.add(text.substring(start));
+  return groups;
+}
+
+String _unescapeRepeatText(String text) {
+  final result = StringBuffer();
+  var i = 0;
+
+  while (i < text.length) {
+    if (text[i] != r'\') {
+      result.write(text[i]);
+      i++;
+      continue;
+    }
+
+    if (text.startsWith(r'\--', i)) {
+      result.write('--');
+      i += 3;
+    } else if (text.startsWith(r'\|', i)) {
+      result.write('|');
+      i += 2;
+    } else if (text.startsWith(r'\n', i)) {
+      result.write('\n');
+      i += 2;
+    } else if (text.startsWith(r'\\', i)) {
+      result.write(r'\');
+      i += 2;
+    } else {
+      result.write(r'\');
+      i++;
+    }
+  }
+
+  return result.toString();
+}
+
 Future<void> repeatCommand(
   MessageResponseSchema message,
   FluxerClient client,
   List<String> args,
 ) async {
-  final separatorIndex = args.indexOf('--');
+  const usage =
+      '## Usage\n'
+      '`${commandPrefix}repeat <template> -- <values1> | <values2> ...`\n'
+      '`${commandPrefix}repeat <text> -- <count>`\n'
+      '## Parameters\n'
+      '- `template`: Text containing `{}` placeholders.\n'
+      '- `text`: Plain text to repeat.\n'
+      '- `--`: Separates the template or text from its arguments.\n'
+      '- `values`: Value groups used to replace placeholders.\n'
+      '- `count`: Number of times to repeat the text (1–10).\n'
+      '## Escape Sequences\n'
+      '- `\\--`: Inserts a literal `--`.\n'
+      '- `\\|`: Inserts a literal `|`.\n'
+      '- `\\n`: Inserts a newline.\n'
+      '- `\\\\`: Inserts a literal `\\`.\n'
+      '- `\\{}`: Inserts a literal `{}`.\n';
 
-  if (separatorIndex <= 0 || separatorIndex == args.length - 1) {
-    await editCommandMessage(
-      message,
-      client,
-      'Usage: ${commandPrefix}repeat <template> -- <values1> | <values2> ...',
-    );
+  final input = args.join(' ');
+  final separatorIndex = _findUnescapedSeparator(input);
+
+  if (separatorIndex <= 0 || separatorIndex + 2 >= input.length) {
+    await editCommandMessage(message, client, usage);
     return;
   }
 
-  final template = args.take(separatorIndex).join(' ');
-  final valuesText = args.skip(separatorIndex + 1).join(' ');
+  final template = input.substring(0, separatorIndex).trim();
 
-  final placeholderCount = RegExp(r'\{\}').allMatches(template).length;
+  final valuesText = input.substring(separatorIndex + 2).trim();
+
+  final placeholderPattern = RegExp(r'(?<!\\)\{\}');
+  final placeholderCount = placeholderPattern.allMatches(template).length;
 
   if (placeholderCount == 0) {
-    await editCommandMessage(
-      message,
-      client,
-      'Template must contain at least one {} placeholder.',
+    final plainText = _unescapeRepeatText(template);
+    final count = int.tryParse(_unescapeRepeatText(valuesText).trim());
+
+    if (count == null || count < 1 || count > 10) {
+      await editCommandMessage(message, client, usage);
+      return;
+    }
+
+    await client.channels.editMessage(
+      channelId: message.channelId,
+      messageId: message.id,
+      content: '$commandReplyPrefix${message.content}',
     );
+
+    for (var i = 0; i < count; i++) {
+      await client.channels.sendMessage(
+        channelId: message.channelId,
+        content: plainText,
+      );
+
+      if (i < count - 1) {
+        await Future.delayed(const Duration(seconds: 2));
+      }
+    }
+
     return;
   }
 
-  final valueGroups = valuesText
-      .split('|')
-      .map((group) => group.trim().split(RegExp(r'\s+')))
+  final valueGroups = _splitUnescapedPipes(valuesText)
+      .map((group) => _splitQuotedArgs([group]))
       .toList();
 
   if (valueGroups.length != placeholderCount) {
-    await editCommandMessage(
-      message,
-      client,
-      'Expected $placeholderCount value groups, '
-      'but received ${valueGroups.length}.',
-    );
+    await editCommandMessage(message, client, usage);
     return;
   }
 
@@ -513,27 +636,24 @@ Future<void> repeatCommand(
   if (count == 0 ||
       count > 10 ||
       valueGroups.any((group) => group.length != count)) {
-    await editCommandMessage(
-      message,
-      client,
-      'Each value group must contain the same number of values '
-      '(1–10).',
-    );
+    await editCommandMessage(message, client, usage);
     return;
   }
 
   await client.channels.editMessage(
     channelId: message.channelId,
     messageId: message.id,
-    content: '-# ↳ ${message.content}',
+    content: '$commandReplyPrefix${message.content}',
   );
 
   for (var i = 0; i < count; i++) {
     var placeholderIndex = 0;
 
-    final generatedMessage = template.replaceAllMapped(
-      RegExp(r'\{\}'),
-      (_) => valueGroups[placeholderIndex++][i],
+    final generatedMessage = _unescapeRepeatText(
+      template.replaceAllMapped(
+        placeholderPattern,
+        (_) => valueGroups[placeholderIndex++][i],
+      ),
     );
 
     await client.channels.sendMessage(
@@ -547,72 +667,316 @@ Future<void> repeatCommand(
   }
 }
 
+List<String> _splitQuotedArgs(List<String> args) {
+  final joined = args.join(' ');
+  final result = <String>[];
+  final current = StringBuffer();
+
+  String? quoteChar;
+  var escaping = false;
+
+  for (var i = 0; i < joined.length; i++) {
+    final ch = joined[i];
+
+    if (escaping) {
+      switch (ch) {
+        case 'n':
+          current.write('\n');
+          break;
+        case 't':
+          current.write('\t');
+          break;
+        case 'r':
+          current.write('\r');
+          break;
+        case '\\':
+          current.write(r'\');
+          break;
+        case '"':
+          current.write('"');
+          break;
+        case "'":
+          current.write("'");
+          break;
+        default:
+          // Preserve unknown escape sequences.
+          current.write(r'\');
+          current.write(ch);
+      }
+
+      escaping = false;
+      continue;
+    }
+
+    if (ch == r'\') {
+      escaping = true;
+      continue;
+    }
+
+    if (quoteChar != null) {
+      if (ch == quoteChar) {
+        quoteChar = null;
+      } else {
+        current.write(ch);
+      }
+      continue;
+    }
+
+    if (ch == '"' || ch == "'") {
+      quoteChar = ch;
+      continue;
+    }
+
+    if (RegExp(r'\s').hasMatch(ch)) {
+      if (current.isNotEmpty) {
+        result.add(current.toString());
+        current.clear();
+      }
+      continue;
+    }
+
+    current.write(ch);
+  }
+
+  if (escaping) {
+    current.write(r'\');
+  }
+
+  if (current.isNotEmpty) {
+    result.add(current.toString());
+  }
+
+  return result;
+}
+
+Future<void> embedCommand(
+  MessageResponseSchema message,
+  FluxerClient client,
+  List<String> args,
+) async {
+  const String usage =
+      '## Usage\n'
+      '`${commandPrefix}embed [options]`\n'
+      '## Parameters\n'
+      '- `--title <title>`: Set the embed title.\n'
+      '- `-d, --description <description>`: Set the embed description.\n'
+      '- `--color <hex>`: Set the embed color in hexadecimal format.\n'
+      '- `--url <url>`: Set the URL attached to the embed title.\n'
+      '- `--footer <text>`: Set the embed footer text.\n'
+      '- `--image <url>`: Set the embed image.\n'
+      '- `--thumbnail <url>`: Set the embed thumbnail.\n'
+      '- `--timestamp`: Include the current timestamp.\n'
+      '- `-h, --help`: Display this usage information.\n';
+
+  final parser = ArgParser()
+    ..addOption('title', help: 'Embed title.')
+    ..addOption('description', abbr: 'd', help: 'Embed description.')
+    ..addOption('color', help: 'Embed color in hexadecimal.')
+    ..addOption('url', help: 'URL attached to the embed title.')
+    ..addOption('footer', help: 'Embed footer text.')
+    ..addOption('image', help: 'Embed image URL.')
+    ..addOption('thumbnail', help: 'Embed thumbnail URL.')
+    ..addFlag(
+      'timestamp',
+      defaultsTo: false,
+      negatable: false,
+      help: 'Include the current timestamp.',
+    )
+    ..addFlag(
+      'help',
+      abbr: 'h',
+      negatable: false,
+      help: 'Display embed command usage.',
+    );
+
+  final normalizedArgs = _splitQuotedArgs(args);
+  late ArgResults options;
+
+  try {
+    options = parser.parse(normalizedArgs);
+  } on FormatException catch (e) {
+    await client.channels.sendMessage(
+      channelId: message.channelId,
+      content: 'Invalid embed arguments: ${e.message}',
+    );
+    return;
+  }
+
+  if (options['help'] as bool) {
+    await editCommandMessage(message, client, usage);
+    return;
+  }
+
+  await client.channels.editMessage(
+    channelId: message.channelId,
+    messageId: message.id,
+    content: '$commandReplyPrefix${message.content}',
+  );
+
+  final title = options['title'] as String?;
+  final description = options['description'] as String?;
+  final colorInput = options['color'] as String?;
+  final url = options['url'] as String?;
+  final footer = options['footer'] as String?;
+  final image = options['image'] as String?;
+  final thumbnail = options['thumbnail'] as String?;
+  final timestamp = options['timestamp'] as bool;
+
+  if ((title == null || title.isEmpty) &&
+      (description == null || description.isEmpty)) {
+    await editCommandMessage(
+      message,
+      client,
+      'An embed requires a title or description.',
+    );
+    return;
+  }
+
+  if (title != null && title.length > 256) {
+    await editCommandMessage(
+      message,
+      client,
+      'Title cannot exceed 256 characters.',
+    );
+    return;
+  }
+
+  if (description != null && description.length > 4096) {
+    await editCommandMessage(
+      message,
+      client,
+      'Description cannot exceed 4096 characters.',
+    );
+    return;
+  }
+
+  int? color;
+
+  if (colorInput != null) {
+    final normalized = colorInput.replaceFirst('#', '');
+
+    if (!RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(normalized)) {
+      await editCommandMessage(
+        message,
+        client,
+        'Invalid color. Use hexadecimal format, e.g. #5865F2.',
+      );
+      return;
+    }
+
+    color = int.parse(normalized, radix: 16);
+  }
+
+  final embed = RichEmbedRequest(
+    title: (title != null && title.isNotEmpty)
+        ? JsonNullable.of(title)
+        : const JsonNullable.undefined(),
+    description: (description != null && description.isNotEmpty)
+        ? JsonNullable.of(description)
+        : const JsonNullable.undefined(),
+    color: color != null
+        ? JsonNullable.of(color)
+        : const JsonNullable.undefined(),
+    url: (url != null && url.isNotEmpty)
+        ? JsonNullable.of(url)
+        : const JsonNullable.undefined(),
+    footer: (footer != null && footer.isNotEmpty)
+        ? JsonNullable.of(RichEmbedFooterRequest({'text': footer}))
+        : const JsonNullable.undefined(),
+    image: (image != null && image.isNotEmpty)
+        ? JsonNullable.of(RichEmbedMediaRequest({'url': image}))
+        : const JsonNullable.undefined(),
+    thumbnail: (thumbnail != null && thumbnail.isNotEmpty)
+        ? JsonNullable.of(RichEmbedMediaRequest({'url': thumbnail}))
+        : const JsonNullable.undefined(),
+    timestamp: timestamp
+        ? JsonNullable.of(DateTime.now().toUtc().toIso8601String())
+        : const JsonNullable.undefined(),
+  );
+
+  // Why the fuck did SDK not work but Dio works
+  await dio.post(
+    'https://api.fluxer.app/v1/channels/${message.channelId}/messages',
+    data: {
+      'embeds': [embed.toJson()],
+    },
+    options: Options(contentType: Headers.jsonContentType),
+  );
+}
+
 final List<Command> commands = [
   Command(
     name: 'ping',
-    description: 'Check if the bot is online.',
+    description: 'Check whether the bot is responsive.',
     handler: pingCommand,
     aliases: ['p'],
   ),
   Command(
     name: 'hello',
-    description: 'Say hello.',
+    description: 'Send a greeting.',
     handler: helloCommand,
     aliases: ['hi'],
   ),
   Command(
     name: 'help',
-    description: 'Display available commands.',
+    description: 'List available commands and their usage.',
     handler: helpCommand,
     aliases: ['h', '?'],
   ),
   Command(
     name: 'version',
-    description: 'Get the current selfbot version.',
+    description: 'Display the current selfbot version.',
     handler: versionCommand,
     aliases: ['v'],
   ),
   Command(
     name: 'uptime',
-    description: 'Get the selfbot uptime.',
+    description: 'Display how long the selfbot has been running.',
     handler: uptimeCommand,
     aliases: ['up'],
   ),
   Command(
     name: 'timestamp',
-    description: 'Get the Unix UTC timestamp in millisecond precision.',
+    description: 'Get the current Unix timestamp in milliseconds (UTC).',
     handler: timestampCommand,
     aliases: ['time'],
   ),
   Command(
     name: 'coinflip',
-    description: 'Flip a coin.',
+    description: 'Flip a coin one or more times and count the results.',
     handler: coinflipCommand,
     aliases: ['flip', 'cf'],
   ),
   Command(
     name: 'dice',
-    description: 'Roll a dice with a specified number of sides.',
+    description: 'Roll one or more dice with customizable counts and sides.',
     handler: diceCommand,
     aliases: ['roll', 'd'],
   ),
   Command(
     name: 'convert',
-    description: 'Convert between supported units.',
+    description: 'Convert values between supported length, weight, and temperature units.',
     handler: convertCommand,
     aliases: ['conv'],
   ),
   Command(
     name: 'calc',
-    description: 'Calculate a mathematical expression.',
+    description:
+        'Evaluate mathematical expressions with arithmetic operations.',
     handler: calcCommand,
     aliases: ['calculate', 'math'],
   ),
   Command(
     name: 'repeat',
-    description:
-        'Repeat a message using a template and a supplied list of values.',
+    description: 'Repeat plain text a specified number of times or generate messages using templates and value groups.',
     handler: repeatCommand,
     aliases: ['say', 'echo'],
+  ),
+  Command(
+    name: 'embed',
+    description:
+        'Send a rich embed message with customizable content and styling.',
+    handler: embedCommand,
+    aliases: ['em'],
   ),
 ];
