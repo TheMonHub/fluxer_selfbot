@@ -1,6 +1,6 @@
 name: fluxer_selfbot
 description: A stupid fucking selfbot.
-version: 0.0.1
+version: 1.0.0
 publish_to: none
 # repository: https://github.com/my_org/my_repo
 
@@ -13,14 +13,13 @@ dependencies:
   args: ^2.7.0
   build_runner: ^2.4.0
   build_version: ^2.1.1
+  cryptography: ^2.9.0
   dapper: ^1.6.0
   dio: ^5.11.1
   fluxer_dart:
     git:
       url: https://github.com/fluxerapp/dart_sdk.git
   human_readable_formats: ^1.0.0
-  native_storage: ^0.4.0
-
 dev_dependencies:
   lints: ^6.0.0
   test: ^1.25.6

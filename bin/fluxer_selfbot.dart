@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/args.dart';
@@ -7,7 +8,7 @@ import 'package:fluxer_dart/fluxer_client.dart';
 import 'package:fluxer_dart/gateway_client/gateway_connection.dart';
 import 'package:fluxer_dart/gateway_client/gateway_event.dart';
 import 'package:fluxer_dart/models/user_private_response.dart';
-import 'package:native_storage/native_storage.dart';
+import 'package:cryptography/cryptography.dart';
 
 import 'package:fluxer_selfbot/src/version.dart';
 
@@ -42,72 +43,93 @@ ArgParser createArgParser() {
 }
 
 class SessionStore {
-  NativeSecureStorage? _storage;
+  final _cipher = AesGcm.with256bits();
   String? _memoryToken;
-  late final String sessionKey;
+  bool _secureAvailable = true;
 
-  SessionStore(String storageKey) {
-    sessionKey = storageKey;
+  File get _sessionFile {
+    final dir = Platform.environment['XDG_CONFIG_HOME'] ??
+        (Platform.isWindows
+            ? Platform.environment['APPDATA']
+            : '${Platform.environment['HOME']}/.config') ??
+        '.';
+    return File('$dir/fluxer_selfbot/session.enc');
+  }
+
+  Future<SecretKey> _deriveKey() async {
+    final seed = '${Platform.environment['USER'] ?? Platform.environment['USERNAME']}:'
+        '${Platform.environment['HOME'] ?? Platform.environment['USERPROFILE']}:'
+        'fluxer_selfbot_v1';
+    final hash = await Sha256().hash(utf8.encode(seed));
+    return SecretKey(hash.bytes);
+  }
+
+  Future<String?> read() async {
+    if (!_secureAvailable) return _memoryToken;
     try {
-      _storage = NativeStorage().secure;
+      final file = _sessionFile;
+      if (!await file.exists()) return null;
+
+      final raw = base64Decode(await file.readAsString());
+      final secretBox = SecretBox.fromConcatenation(
+        raw,
+        nonceLength: _cipher.nonceLength,
+        macLength: _cipher.macAlgorithm.macLength,
+      );
+      final clearBytes = await _cipher.decrypt(
+        secretBox,
+        secretKey: await _deriveKey(),
+      );
+      _memoryToken = utf8.decode(clearBytes);
+      return _memoryToken;
     } catch (e) {
-      print('Warning: Secure storage is unavailable.');
-      print('Session will only be kept in memory.');
+      _disable(e);
+      return _memoryToken;
     }
   }
 
-  String? read() {
-    final storage = _storage;
-
-    if (storage == null) return _memoryToken;
-
-    try {
-      _memoryToken = storage.read(sessionKey);
-      return _memoryToken;
-    } catch (e) {
-      _disableSecureStorage(e);
-      return _memoryToken;
-    }
-  }
-
-  void write(String token) {
+  Future<void> write(String token) async {
     _memoryToken = token;
-
-    final storage = _storage;
-    if (storage == null) return;
-
+    if (!_secureAvailable) return;
     try {
-      storage.write(sessionKey, token);
+      final file = _sessionFile;
+      await file.parent.create(recursive: true);
+
+      final secretBox = await _cipher.encrypt(
+        utf8.encode(token),
+        secretKey: await _deriveKey(),
+      );
+      await file.writeAsString(base64Encode(secretBox.concatenation()));
+      if (!Platform.isWindows) {
+        await Process.run('chmod', ['600', file.path]);
+      }
     } catch (e) {
-      _disableSecureStorage(e);
+      _disable(e);
     }
   }
 
-  void delete() {
+  Future<void> delete() async {
     _memoryToken = null;
-
-    final storage = _storage;
-    if (storage == null) return;
-
+    if (!_secureAvailable) return;
     try {
-      storage.delete(sessionKey);
+      final file = _sessionFile;
+      if (await file.exists()) await file.delete();
     } catch (e) {
-      _disableSecureStorage(e);
+      _disable(e);
     }
   }
 
-  void _disableSecureStorage(Object error) {
-    _storage = null;
-
-    print('Warning: Secure storage is no longer available.');
+  void _disable(Object error) {
+    _secureAvailable = false;
+    print('Warning: Secure storage unavailable.');
     print('Session will only be kept in memory.');
     print('Storage error: $error');
   }
 
-  bool get isSecureStorageAvailable => _storage != null;
+  bool get isSecureStorageAvailable => _secureAvailable;
 }
 
-final SessionStore storage = SessionStore('user_session_token');
+final SessionStore storage = SessionStore();
 
 String? readPassword(String prompt) {
   stdout.write(prompt);
@@ -235,7 +257,7 @@ Future<void> logout(Dio dio, String? token) async {
 
     await client.auth.logoutUser();
 
-    storage.delete();
+    await storage.delete();
 
     dio.options.headers.remove('Authorization');
 
@@ -253,7 +275,7 @@ Future<UserPrivateResponse?> validateToken(FluxerClient client) async {
   } on DioException catch (e) {
     if (e.response?.statusCode == 401) {
       print('Invalid or expired token!');
-      storage.delete();
+      await storage.delete();
       return null;
     }
     rethrow;
@@ -293,7 +315,7 @@ Future<void> main(List<String> arguments) async {
 
   dio = createFluxerDio(BaseOptions(baseUrl: 'https://api.fluxer.app/v1'));
 
-  final String? savedUserToken = storage.read();
+  final String? savedUserToken = await storage.read();
 
   if (results['logout'] as bool) {
     await logout(dio, savedUserToken);
@@ -312,7 +334,7 @@ Future<void> main(List<String> arguments) async {
       return;
     }
 
-    storage.write(userToken);
+    await storage.write(userToken);
   } else {
     print('Found a saved session token!');
   }

@@ -904,6 +904,32 @@ Future<void> embedCommand(
   );
 }
 
+Future<void> purgeCommand(
+    MessageResponseSchema message,
+    FluxerClient client,
+    List<String> args,
+    ) async {
+  const usage =
+      '## Usage\n'
+      '`${commandPrefix}purge <count>`\n'
+      '## Parameters\n'
+      '- `count`: Number of your messages to delete (1–100).';
+
+  if (args.length != 1) {
+    await editCommandMessage(message, client, usage);
+    return;
+  }
+
+  final count = int.tryParse(args.first);
+
+  if (count == null || count < 1 || count > 100) {
+    await editCommandMessage(message, client, usage);
+    return;
+  }
+
+  // Your implementation here.
+}
+
 final List<Command> commands = [
   Command(
     name: 'ping',
